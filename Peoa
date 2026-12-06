@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Отзывы — Mini App</title>
+    <!-- Подключаем официальный скрипт Telegram WebApp -->
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        :root {
+            --bg-color: var(--tg-theme-bg-color, #18191d);
+            --secondary-bg: var(--tg-theme-secondary-bg-color, #24262c);
+            --text-color: var(--tg-theme-text-color, #ffffff);
+            --hint-color: var(--tg-theme-hint-color, #8e929f);
+            --button-color: var(--tg-theme-button-color, #2ea6ff);
+            --button-text: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            padding: 16px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .header h1 {
+            font-size: 22px;
+            margin-bottom: 4px;
+        }
+
+        .header p {
+            color: var(--hint-color);
+            font-size: 14px;
+        }
+
+        .card {
+            background-color: var(--secondary-bg);
+            border-radius: 14px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .stars {
+            display: flex;
+            gap: 8px;
+            font-size: 28px;
+            margin-bottom: 12px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .star {
+            color: #4a4d57;
+            transition: color 0.15s;
+        }
+
+        .star.active {
+            color: #ffb800;
+        }
+
+        input, textarea {
+            width: 100%;
+            background-color: var(--bg-color);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 10px;
+            padding: 12px;
+            color: var(--text-color);
+            font-size: 15px;
+            margin-bottom: 12px;
+            outline: none;
+        }
+
+        textarea {
+            resize: none;
+            height: 90px;
+        }
+
+        button {
+            width: 100%;
+            background-color: var(--button-color);
+            color: var(--button-text);
+            border: none;
+            border-radius: 10px;
+            padding: 14px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+
+        button:active {
+            opacity: 0.8;
+        }
+
+        .reviews-title {
+            font-size: 18px;
+            font-weight: 600;
+            margin: 20px 0 12px;
+        }
+
+        .review-item {
+            background-color: var(--secondary-bg);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 10px;
+        }
+
+        .review-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .review-author {
+            font-weight: 600;
+            font-size: 15px;
+        }
+
+        .review-stars {
+            color: #ffb800;
+            font-size: 14px;
+        }
+
+        .review-text {
+            font-size: 14px;
+            line-height: 1.4;
+            word-break: break-word;
+        }
+
+        .review-date {
+            font-size: 11px;
+            color: var(--hint-color);
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>Отзывы о проекте</h1>
+        <p>Оставьте ваше мнение ниже</p>
+    </div>
+
+    <div class="card">
+        <div class="stars" id="starContainer">
+            <span class="star active" data-val="1">★</span>
+            <span class="star active" data-val="2">★</span>
+            <span class="star active" data-val="3">★</span>
+            <span class="star active" data-val="4">★</span>
+            <span class="star active" data-val="5">★</span>
+        </div>
+        <input type="text" id="authorInput" placeholder="Ваше имя">
+        <textarea id="textInput" placeholder="Напишите ваш отзыв..."></textarea>
+        <button onclick="addReview()">Отправить отзыв</button>
+    </div>
+
+    <div class="reviews-title">Последние отзывы (<span id="count">0</span>)</div>
+    <div id="reviewsList"></div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.expand(); // Раскрываем Mini App на весь экран
+
+        // Автоподстановка имени из Telegram, если открыто в боте
+        const authorInput = document.getElementById('authorInput');
+        if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+            const user = tg.initDataUnsafe.user;
+            authorInput.value = user.username ? `@${user.username}` : user.first_name;
+        }
+
+        let currentRating = 5;
+        const stars = document.querySelectorAll('.star');
+
+        stars.forEach(star => {
+            star.addEventListener('click', () => {
+                currentRating = parseInt(star.getAttribute('data-val'));
+                updateStars();
+            });
+        });
+
+        function updateStars() {
+            stars.forEach(star => {
+                const val = parseInt(star.getAttribute('data-val'));
+                star.classList.toggle('active', val <= currentRating);
+            });
+        }
+
+        // Начальные демо-отзывы + загрузка сохранённых
+        const defaultReviews = [
+            { author: '@Alex_Dev', rating: 5, text: 'Всё работает отлично, быстрая поддержка!', date: 'Сегодня, 14:20' },
+            { author: 'Максим', rating: 5, text: 'Удобный интерфейс прямо внутри телеграма.', date: 'Вчера, 19:05' }
+        ];
+
+        let reviews = JSON.parse(localStorage.getItem('tg_app_reviews')) || defaultReviews;
+
+        function renderReviews() {
+            const list = document.getElementById('reviewsList');
+            document.getElementById('count').innerText = reviews.length;
+            list.innerHTML = '';
+
+            reviews.forEach(rev => {
+                const starsStr = '★'.repeat(rev.rating) + '☆'.repeat(5 - rev.rating);
+                const item = document.createElement('div');
+                item.className = 'review-item';
+                item.innerHTML = `
+                    <div class="review-top">
+                        <span class="review-author">${escapeHtml(rev.author)}</span>
+                        <span class="review-stars">${starsStr}</span>
+                    </div>
+                    <div class="review-text">${escapeHtml(rev.text)}</div>
+                    <div class="review-date">${rev.date}</div>
+                `;
+                list.appendChild(item);
+            });
+        }
+
+        function addReview() {
+            const author = authorInput.value.trim() || 'Аноним';
+            const text = document.getElementById('textInput').value.trim();
+
+            if (!text) {
+                if (tg.showAlert) tg.showAlert('Введите текст отзыва!');
+                else alert('Введите текст отзыва!');
+                return;
+            }
+
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+            reviews.unshift({
+                author: author,
+                rating: currentRating,
+                text: text,
+                date: `Сегодня, ${timeStr}`
+            });
+
+            localStorage.setItem('tg_app_reviews', JSON.stringify(reviews));
+            document.getElementById('textInput').value = '';
+            renderReviews();
+
+            if (tg.HapticFeedback) {
+                tg.HapticFeedback.notificationOccurred('success');
+            }
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[m]));
+        }
+
+        renderReviews();
+    </script>
+</body>
+</html>
